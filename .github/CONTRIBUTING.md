@@ -41,7 +41,7 @@ Thank you for your interest in contributing to the Biscuit Standard! This docume
 **Process:**
 1. Open an issue first to discuss the change
 2. Wait for maintainer feedback
-3. Submit PR with changes to `spec/rfc-9999-biscuit-standard.md`
+3. Submit PR with changes to `spec/draft-pjmdev-biscuit-00.md`
 4. Include rationale in PR description
 
 **Guidelines:**

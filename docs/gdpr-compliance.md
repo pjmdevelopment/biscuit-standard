@@ -1,6 +1,8 @@
 # GDPR Compliance Guide for Biscuits
 
-This document provides a comprehensive legal and technical analysis of how the Biscuit Standard achieves GDPR compliance by design, eliminating the need for consent banners.
+This document provides a legal and technical analysis of how the Biscuit Standard (draft-pjmdev-biscuit-00) supports GDPR compliance by design, making the "strictly necessary" consent exemption straightforward to demonstrate for auth-only usage.
+
+> **Read this first — scope of the claims.** The ePrivacy consent exemption is judged by **purpose, not mechanism**. A strictly-necessary authentication cookie is already exempt today; a biscuit whose token the server correlates with analytics would lose the exemption just the same. Biscuits' contribution is that the mechanism is incapable of carrying anything beyond an opaque session handle, which makes the exemption **easy to demonstrate and audit** — not automatic. And consent banners driven by analytics and advertising, which are the overwhelming majority, are out of scope entirely: biscuits do not replace those technologies and will not remove those banners.
 
 ## Table of Contents
 
@@ -9,24 +11,28 @@ This document provides a comprehensive legal and technical analysis of how the B
 - [Strictly Necessary Classification](#strictly-necessary-classification)
 - [Privacy by Design](#privacy-by-design)
 - [Compliance Documentation](#compliance-documentation)
-- [No Consent Required](#no-consent-required)
+- [Consent Exemption for Auth-Only Usage](#consent-exemption-for-auth-only-usage)
 - [Implementation Checklist](#implementation-checklist)
 
 ## Executive Summary
 
 ### Key Finding
 
-**Biscuits qualify as "strictly necessary" under GDPR Recital 30 and ePrivacy Directive Article 5(3), therefore NO consent banner is required.**
+**Biscuits used solely for authentication qualify as "strictly necessary" under GDPR Recital 30 and ePrivacy Directive Article 5(3), and — unlike cookies — the qualification is demonstrable from the mechanism itself rather than argued case-by-case.**
+
+The exemption covers the biscuit, not the site: consent obligations for analytics, advertising, or any other processing are unaffected.
 
 ### Why Biscuits Are Different
 
 | Traditional Cookies | Biscuits |
 |-------------------|----------|
 | **Can** store personal data | **Cannot** store personal data (technically enforced) |
-| **Can** track users | **Cannot** track users (cryptographically enforced) |
-| **Can** be used for multiple purposes | **Can only** be used for authentication |
+| **Can** be sent cross-site and used for cross-site tracking | **Cannot** be sent cross-site (SameOrigin enforced) |
+| **Can** be used for multiple purposes | Mechanism supports **only** authentication |
 | **Policy-based** restrictions | **Technical** enforcement |
-| **Requires** consent | **Exempt** from consent |
+| Exemption must be **argued** case-by-case | Exemption **demonstrable by design** |
+
+What biscuits do *not* change: a stable session token is still an identifier, and a server that correlates it with analytics or profiling data changes the processing purpose and forfeits the exemption. The mechanism makes such misuse auditable; it cannot make it impossible.
 
 ## Legal Framework
 
@@ -128,8 +134,8 @@ Set-Biscuit: session={"name":"John","tracking":"abc123"}; MaxAge=3600
 Data Stored Client-Side:
   Type: Opaque 128-bit random number
   Personal Data: None
-  Tracking Potential: Zero
-  Cross-Site Capability: None (SameOrigin default)
+  Cross-Site Tracking Potential: Zero (SameOrigin default)
+  First-Party Correlation: Possible server-side, as with any identifier
   Lifetime: Maximum 30 days (enforced)
 
 Data Stored Server-Side:
@@ -213,7 +219,7 @@ Security Measures:
 ```markdown
 ## Authentication & Session Management
 
-We use **Biscuits** (RFC-9999) to keep you logged in.
+We use **Biscuits** (draft-pjmdev-biscuit-00) to keep you logged in.
 
 ### What are Biscuits?
 
@@ -233,7 +239,7 @@ Biscuits are authentication tokens that:
 | **Duration** | [e.g., 7 days] |
 | **Data Stored** | Opaque token on your device, token-to-userID mapping on our servers |
 | **Third Parties** | None - tokens never shared |
-| **Tracking** | Technically impossible |
+| **Cross-site tracking** | Not possible (token never sent cross-site, carries no data) |
 
 ### Your Rights
 
@@ -243,7 +249,7 @@ Biscuits are authentication tokens that:
 
 ### Technical Details
 
-Biscuits are standardized authentication tokens (RFC-9999) that:
+Biscuits are standardized authentication tokens (draft-pjmdev-biscuit-00) that:
 - Use 128-bit cryptographic random numbers
 - Transmit over HTTPS only
 - Cannot be sent to third-party websites (SameOrigin policy)
@@ -305,36 +311,35 @@ Data Subject Rights:
   Object: Not applicable (strictly necessary)
 ```
 
-## No Consent Required
+## Consent Exemption for Auth-Only Usage
 
 ### Exemption Rationale
 
 ```typescript
-// Legal analysis checklist
+// Legal analysis checklist — holds when the biscuit is used solely
+// for authentication and the server does not correlate the token
+// with analytics or profiling data (purpose, not mechanism, decides)
 const requiresConsent = {
   // Data characteristics
   containsPersonalData: false,        // ✅ Opaque tokens only
   containsSpecialCategoryData: false, // ✅ No sensitive data
 
-  // Processing capabilities
-  canTrackUsers: false,               // ✅ Technically impossible
-  canBuildProfiles: false,            // ✅ No data storage
-  canIdentifyIndividuals: false,      // ✅ Random tokens
+  // Mechanism capabilities
+  canCarryTrackingData: false,        // ✅ Token is a random handle
   crossSiteTracking: false,           // ✅ SameOrigin enforced
+  thirdPartySharing: false,           // ✅ No third parties
 
   // Purpose
   multiPurpose: false,                // ✅ Authentication only
-  advertising: false,                 // ✅ Not possible
-  analytics: false,                   // ✅ Not possible
-  thirdPartySharing: false,           // ✅ No third parties
 
   // Classification
   strictlyNecessary: true,            // ✅ Essential for service
   technicallyEnforced: true,          // ✅ Not just policy
 };
 
-// Conclusion
-const needsConsentBanner = false;  // ✅ EXEMPT
+// Conclusion: the biscuit itself is exempt.
+// Analytics and advertising remain separate processing activities
+// with their own consent requirements — their banners stay.
 ```
 
 ### Regulatory Precedent
@@ -388,8 +393,8 @@ Similar technologies that don't require consent:
 - [ ] Specify MaxAge duration
 - [ ] Explain "strictly necessary" classification
 - [ ] Provide information on data subject rights
-- [ ] Link to RFC-9999 specification
-- [ ] Remove consent banner (if only using biscuits for auth)
+- [ ] Link to draft-pjmdev-biscuit-00 specification
+- [ ] Remove consent banner only if no other consent-requiring processing exists (analytics, advertising, embedded third parties)
 
 ### Documentation
 
@@ -409,16 +414,16 @@ Similar technologies that don't require consent:
 
 ### Compliance Burden
 
-| Aspect | Cookies + Consent | Biscuits |
-|--------|------------------|----------|
-| **Consent Banner** | Required | Not required |
-| **Consent Management Platform** | $2,500-50,000/year | $0 |
-| **Legal Review** | Ongoing | One-time spec review |
-| **Privacy Policy** | 3000+ words | 500 words |
-| **User Friction** | High (banners) | None |
-| **Regulatory Risk** | Medium | Low |
+| Aspect | Cookies + Consent | Biscuits (auth-only) |
+|--------|------------------|----------------------|
+| **Consent for auth token** | Exemption argued case-by-case | Exemption demonstrable by design |
+| **Consent for analytics/ads** | Required | Required — unchanged, out of scope |
+| **Legal Review of auth mechanism** | Ongoing | One-time spec review |
+| **Auth section of privacy policy** | Lengthy | Short |
+| **Regulatory Risk of auth token** | Medium (misconfiguration) | Low |
 | **Implementation Complexity** | High | Low |
-| **Compliance Cost** | High | Minimal |
+
+Note the honest accounting: sites whose consent banners are driven by analytics and advertising — the majority — keep those banners. What biscuits remove is the compliance work of *justifying the auth token*, not the banner itself.
 
 ### Legal Risk Comparison
 
@@ -440,28 +445,29 @@ Biscuit Implementation Risks:
 
 ### Key Takeaways
 
-1. **No Consent Required** - Biscuits are "strictly necessary" by technical design
-2. **Privacy by Design** - GDPR compliance enforced at protocol level
-3. **Reduced Risk** - Technical controls eliminate policy violations
-4. **User Benefit** - No consent banners, better user experience
-5. **Developer Benefit** - No complex compliance frameworks needed
+1. **Exemption demonstrable by design** - for auth-only usage, the "strictly necessary" classification follows from the mechanism itself
+2. **Privacy by Design** - the token cannot carry data and is never sent cross-site, enforced at protocol level
+3. **Reduced Risk** - technical controls eliminate whole classes of misconfiguration
+4. **Honest limits** - first-party correlation remains a purpose/policy matter; analytics and advertising consent obligations are unchanged
+5. **Developer Benefit** - the auth mechanism needs a one-time review, not an ongoing compliance framework
 
 ### Regulatory Advantage
 
 **Traditional Approach:**
 ```
-Policy says: "Don't track users"
-Reality: Technology CAN track
+Policy says: "Don't put data in the auth cookie, don't send it cross-site"
+Reality: Technology CAN do both
 Compliance: Hope developers follow rules
 Risk: High (depends on implementation)
 ```
 
 **Biscuit Approach:**
 ```
-Technology enforces: "CANNOT track users"
-Reality: Technically impossible to misuse
-Compliance: Guaranteed by protocol
-Risk: Low (built into standard)
+Technology enforces: token carries no data, never sent cross-site
+Reality: Those misuses are technically impossible
+Compliance: Mechanism-level guarantees, auditable purpose
+Risk: Low for the mechanism; purpose compliance remains the
+      controller's responsibility (as with any identifier)
 ```
 
 ---

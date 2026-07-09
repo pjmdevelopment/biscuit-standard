@@ -1,15 +1,17 @@
 # The Biscuit Standard: A Privacy-First Web Authentication Protocol
 
-**RFC 9999 Draft Specification**
+**draft-pjmdev-biscuit-00**
 
 **Authors:** pjmdev and Claude AI
-**Status:** Draft Proposal
-**Date:** December 2025
-**Category:** Standards Track
+**Status:** Discussion Document (early-stage proposal; intended for the W3C Privacy CG)
+**Date:** July 2026
+**Category:** Informational
+
+> **Note on naming:** This draft follows IETF naming convention (`draft-pjmdev-biscuit-00`); no RFC number is claimed or implied. The name "Biscuit" collides with an established authorization-token project ([biscuitsec.org](https://biscuitsec.org)); a rename before any standards submission is expected.
 
 ## Abstract
 
-This document specifies Biscuits, a new HTTP state management mechanism designed to replace cookies for authentication and session management. Biscuits are cryptographically enforced 128-bit tokens that are technically incapable of tracking users, making them GDPR-compliant by design and eliminating the need for consent prompts. This specification addresses fundamental security and privacy flaws in the current cookie-based web while maintaining full backward compatibility with existing caching infrastructure.
+This document specifies Biscuits, a proposed HTTP state management mechanism designed to replace cookies for authentication and session management. Biscuits are browser-managed, opaque 128-bit tokens: they carry no data beyond a random session handle, are never exposed to JavaScript, and are never sent cross-site. This eliminates cross-site tracking via the mechanism itself and makes the ePrivacy "strictly necessary" consent exemption straightforward to demonstrate for auth-only usage. The design is a successor to Mike West's HTTP State Tokens proposal (draft-west-http-state-tokens, ~2019), updated for a post-third-party-cookie web. This specification addresses fundamental security and privacy flaws in the current cookie-based web while maintaining backward compatibility with existing caching infrastructure.
 
 ## Table of Contents
 
@@ -17,6 +19,7 @@ This document specifies Biscuits, a new HTTP state management mechanism designed
    - [1.1 The Problem](#11-the-problem)
    - [1.2 The Solution](#12-the-solution)
    - [1.3 Key Benefits](#13-key-benefits)
+   - [1.4 Prior Art: HTTP State Tokens](#14-prior-art-http-state-tokens)
 2. [Problem Statement](#2-problem-statement)
    - [2.1 Historical Context](#21-historical-context)
    - [2.2 Security Vulnerabilities](#22-security-vulnerabilities)
@@ -44,7 +47,7 @@ This document specifies Biscuits, a new HTTP state management mechanism designed
    - [6.2 Classification as "Strictly Necessary"](#62-classification-as-strictly-necessary)
    - [6.3 Privacy by Design Principles](#63-privacy-by-design-principles)
    - [6.4 Compliance Documentation](#64-compliance-documentation)
-   - [6.5 No Consent Required](#65-no-consent-required)
+   - [6.5 Consent Exemption for Auth-Only Usage](#65-consent-exemption-for-auth-only-usage)
    - [6.6 Comparison with Cookie Consent](#66-comparison-with-cookie-consent)
 7. [Browser Implementation Requirements](#7-browser-implementation-requirements)
    - [7.1 Parsing and Validation](#71-parsing-and-validation)
@@ -117,19 +120,33 @@ HTTP cookies, introduced in 1994, have become a fundamental privacy and security
 Biscuits are authentication tokens that are:
 
 1. Cryptographically enforced to be exactly 128 bits of random data
-2. Technically incapable of storing tracking information
-3. Same-origin by default to prevent cross-site tracking
-4. Mandatory expiration to prevent eternal tracking identifiers
-5. GDPR-exempt as "strictly necessary" under Recital 30
+2. Incapable of carrying data — the token is an opaque random handle, not a container
+3. Same-origin by default, eliminating cross-site tracking via the mechanism
+4. Mandatory expiration — no eternal identifiers baked into the mechanism
+5. Designed so the ePrivacy "strictly necessary" exemption (GDPR Recital 30) is easy to demonstrate for auth-only usage
+
+**Scope of the privacy claims.** Biscuits eliminate *cross-site* tracking and prevent storage of user data in the token itself. They do not make first-party tracking impossible: a stable session token is still an identifier, and a server can log it, join it against IP or fingerprint data, or silently reissue it to outlive the 30-day cap. That is server behaviour no token mechanism can prevent. What biscuits guarantee is that the mechanism carries nothing but an opaque handle, which makes compliant behaviour the default and misuse auditable.
 
 ### 1.3 Key Benefits
 
 | Stakeholder | Benefit |
 |-------------|---------|
-| **Users** | No consent banners, no tracking, faster page loads |
-| **Developers** | No compliance burden, no third-party scripts, simpler code |
+| **Users** | No cross-site tracking, XSS-proof sessions, faster page loads |
+| **Developers** | Best practice enforced by default, simpler code, smaller attack surface |
 | **Regulators** | Technical enforcement, easy auditing, privacy by design |
-| **Businesses** | Reduced legal risk, no consent management platforms, lower costs |
+| **Businesses** | Reduced legal risk, easier compliance documentation |
+
+### 1.4 Prior Art: HTTP State Tokens
+
+This design has a direct predecessor: **HTTP State Tokens** ([draft-west-http-state-tokens](https://datatracker.ietf.org/doc/draft-west-http-state-tokens/), Mike West, ~2019) proposed browser-managed opaque tokens delivered via a `Sec-HTTP-State` header, invisible to JavaScript, as a replacement for cookies in session management. It had Chrome team backing and stalled anyway — chiefly on the **adoption paradox** (a well-configured cookie already delivers most of the benefit, so the vendor pitch was enforcement of best practice rather than new capability) and on unresolved deployment problems such as related-origin scoping.
+
+Biscuits are explicitly framed as a successor to that effort. What has changed since 2019:
+
+- **Third-party cookie deprecation** landed, removing the largest compatibility objection.
+- **GDPR enforcement matured**; a technically demonstrable consent exemption now has concrete monetary value.
+- **DBSC (Device Bound Session Credentials)** demonstrates that browser vendors will still ship auth-specific primitives when the security case is concrete.
+
+This draft treats the problems that stalled HTTP State Tokens — subdomain scoping (Section 4.5.2), logout revocation (Section 4.3), and explicit non-goals (Section 3.2) — as first-class open spec work rather than afterthoughts.
 
 ---
 
@@ -241,7 +258,7 @@ import { OneTrust } from '@onetrust/privacy-sdk';
 Cryptographic strength enforced by protocol, not by developer skill.
 
 **P2: Privacy by Design**
-Technically incapable of tracking, not just policy-based restrictions.
+The token carries no data and is never sent cross-site — enforced technically, not by policy. (First-party correlation by the server remains out of scope; see Section 1.2.)
 
 **P3: Single Purpose**
 Authentication only. No data storage, no tracking, no exceptions.
@@ -267,8 +284,10 @@ This specification explicitly does NOT attempt to:
 - Enable advertising identifiers
 - Store user preferences
 - Maintain shopping cart data
+- **Support stateless authentication.** Random-token-only design forces server-side session state. Stateless auth at the edge — CDN validation, serverless, JWT-at-the-gateway — is deliberately out of scope; deployments that require it should continue to use signed tokens. This is a considered trade-off (opaque tokens are trivially revocable and leak nothing), not an oversight.
+- **Bind sessions to devices.** Cryptographic device binding of session credentials is deliberately left to DBSC (Device Bound Session Credentials), which biscuits are designed to coexist with.
 
-These use cases should use appropriate alternatives (localStorage, IndexedDB, sessionStorage).
+Storage use cases should use appropriate alternatives (localStorage, IndexedDB, sessionStorage).
 
 ---
 
@@ -324,6 +343,8 @@ Biscuit: session=a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6
 Biscuit: session=...; csrf=...
 ```
 
+> **Open question — header naming:** HTTP State Tokens used a `Sec-` prefixed header (`Sec-HTTP-State`). `Sec-` headers are [forbidden header names](https://fetch.spec.whatwg.org/#forbidden-header-name), meaning JavaScript can never set or forge them. Renaming the request header to `Sec-Biscuit` would extend the anti-forgery guarantee from "browser won't expose the token" to "script cannot fabricate the header at all," and is under consideration for the next revision.
+
 ### 4.3 JavaScript API
 
 #### 4.3.1 BiscuitJar Interface
@@ -343,7 +364,15 @@ interface BiscuitJar {
   request(name: string, options: BiscuitOptions): Promise<void>;
 
   /**
-   * Delete a biscuit
+   * Delete a biscuit.
+   *
+   * OPEN QUESTION — revocation signal: delete() removes the client
+   * token but leaves the server-side session dangling until expiry.
+   * A future revision is expected to mandate a revocation signal
+   * (e.g. the browser fires a request to a server-declared revocation
+   * endpoint on delete) rather than relying on every application
+   * getting the two-step logout flow right. Until then, applications
+   * MUST call a server logout endpoint before or instead of delete().
    */
   delete(name: string): Promise<void>;
 
@@ -394,8 +423,11 @@ if (navigator.biscuits.has('session')) {
 const info = navigator.biscuits.get('session');
 console.log(`Expires at: ${info.expiresAt}`);
 
-// Request logout (delete biscuit)
-await navigator.biscuits.delete('session');
+// Logout: revoke the server session first, then the Set-Biscuit
+// response header (MaxAge=0) clears the client token.
+// Calling navigator.biscuits.delete('session') alone would leave
+// the server-side session dangling — see the delete() open question.
+await fetch('/logout', { method: 'POST' });
 ```
 
 **CRITICAL:** JavaScript cannot read or set the actual token value. This prevents XSS attacks.
@@ -479,6 +511,8 @@ Set-Biscuit: session=...; Path=/; SameOrigin
 Set-Biscuit: session=...; Path=/
 # (omit SameOrigin attribute)
 ```
+
+> **Open question — related-origin scoping (blocker).** Strict same-origin scoping breaks the single most common deployment architecture on the web: application on `www.example.com`, API on `api.example.com`. Cookies' `Domain` attribute exists precisely for this, and the same objection was raised against HTTP State Tokens almost immediately and never resolved. Bare "omit SameOrigin" opt-out as sketched above is too blunt — it reopens cross-*site* sending, not just cross-*subdomain*. The next revision must define either registrable-domain (same-site) scoping, e.g. a `SameSite` attribute bounded by the Public Suffix List, or an explicit related-origin declaration mechanism (e.g. a well-known resource listing permitted sibling origins). Without one of these, no real pilot integration is possible.
 
 ### 4.6 Expiration
 
@@ -663,6 +697,8 @@ async function validateBiscuit(token: string): Promise<Session | null> {
 
 ## 6. GDPR Compliance by Design
 
+> **Scope of the legal claims in this section.** The ePrivacy consent exemption is judged by **purpose, not mechanism**. A strictly-necessary authentication cookie is already exempt today, and a biscuit whose token the server correlates with analytics would lose the exemption just the same. Biscuits' claim is therefore narrower than "no consent ever required": **privacy by design makes the exemption easy to demonstrate**, because the mechanism is incapable of carrying anything beyond an opaque session handle. Consent banners driven by analytics and advertising — the overwhelming majority — are out of scope; biscuits do not replace those technologies and will not remove those banners.
+
 ### 6.1 Legal Framework
 
 #### 6.1.1 Relevant Regulations
@@ -703,8 +739,10 @@ A technology is "strictly necessary" if:
 |-----------|--------|---------|
 | **Essential for service** | ⚠️ Depends | ✅ Authentication only |
 | **No alternative** | ❌ Can use localStorage | ✅ HTTP state required |
-| **Cannot be misused** | ❌ Can store tracking data | ✅ Cryptographically enforced |
-| **Single purpose** | ❌ Multi-purpose | ✅ Authentication only |
+| **Token cannot carry other data** | ❌ Can store tracking data | ✅ Cryptographically enforced |
+| **Single purpose** | ❌ Multi-purpose | ✅ Authentication only* |
+
+\* The *mechanism* is single-purpose. Server-side correlation of the token with analytics or profiling data would change the processing purpose and forfeit the exemption — the mechanism cannot prevent this, only make it auditable.
 
 #### 6.2.3 Technical Enforcement
 
@@ -750,19 +788,19 @@ Set-Biscuit: session=a1b2c3d4e5f6789012345678abcdef01
 ```markdown
 ## Authentication
 
-We use **Biscuits** (RFC-9999) to maintain your login session.
+We use **Biscuits** (draft-pjmdev-biscuit-00) to maintain your login session.
 
 ### What are Biscuits?
 Biscuits are cryptographically secure authentication tokens that:
 - Keep you logged in
-- Cannot store personal data
-- Cannot track your browsing
+- Cannot store personal data (technically enforced)
+- Cannot be used to track you across websites
 - Automatically expire
 
 ### Legal Basis
 - **Purpose**: Authentication (strictly necessary)
 - **Legal basis**: GDPR Article 6(1)(f) - Legitimate interest
-- **Consent required**: No (technical exemption under Recital 30)
+- **Consent required**: No for this token (strictly necessary exemption, Recital 30); consent for any analytics or advertising is handled separately
 - **Duration**: [Your MaxAge, e.g., 7 days]
 - **Storage**: Server-side session database
 - **Third parties**: None
@@ -773,7 +811,7 @@ Biscuits are cryptographically secure authentication tokens that:
 - **Objection**: Not applicable (strictly necessary for service)
 
 ### Technical Details
-- **Standard**: RFC-9999 Biscuit Specification
+- **Standard**: draft-pjmdev-biscuit-00 Biscuit Specification
 - **Token size**: 128 bits (opaque, no personal data)
 - **Transmission**: HTTPS only
 - **Cross-site**: Blocked by default (SameOrigin)
@@ -800,24 +838,24 @@ Data Subject Rights:
   - Right to access (view sessions)
 ```
 
-### 6.5 No Consent Required
+### 6.5 Consent Exemption for Auth-Only Usage
 
 #### 6.5.1 Exemption Rationale
 
 ```typescript
-// Legal analysis
+// Legal analysis — holds for auth-only usage where the server
+// does not correlate the token with analytics or profiling data
 const requiresConsent = {
   containsPersonalData: false,     // ✅ Opaque tokens only
-  canTrackUsers: false,            // ✅ Technically impossible
-  canBuildProfiles: false,         // ✅ No data storage
+  canCarryTrackingData: false,     // ✅ Token is a random handle
   crossSiteTracking: false,        // ✅ SameOrigin default
   thirdPartySharing: false,        // ✅ No third parties
-  advertising: false,              // ✅ Not possible
-  analytics: false,                // ✅ Not possible
   strictlyNecessary: true,         // ✅ Authentication only
 };
 
-// Result: NO CONSENT BANNER NEEDED
+// Result: exemption straightforward to demonstrate for the
+// biscuit itself. Analytics and advertising remain separate
+// processing activities with their own consent requirements.
 ```
 
 #### 6.5.2 Regulatory Precedent
@@ -832,15 +870,14 @@ Biscuits fall into the same category: network-level authentication state.
 
 ### 6.6 Comparison with Cookie Consent
 
-| Aspect | Cookies + Consent | Biscuits |
-|--------|------------------|----------|
-| **Banner required** | Yes (legally) | No (exempt) |
-| **Consent management** | Required | Not applicable |
-| **Privacy policy length** | 3000+ words | 500 words |
-| **Legal review** | Ongoing | One-time standard review |
-| **Compliance cost** | $2,500-50,000/year | $0 |
-| **User friction** | High (banners) | None (seamless) |
-| **Regulatory risk** | Medium | Low (standards-based) |
+| Aspect | Cookies + Consent | Biscuits (auth-only) |
+|--------|------------------|----------------------|
+| **Banner required for auth token** | Exemption must be argued | Exemption demonstrable by design |
+| **Banner required for analytics/ads** | Yes | Yes — unchanged; out of scope |
+| **Auth-related privacy policy text** | Lengthy | Short (mechanism is self-describing) |
+| **Legal review of auth mechanism** | Ongoing | One-time standard review |
+| **User friction from auth** | Low-medium | None (seamless) |
+| **Regulatory risk of auth token** | Medium (misconfiguration) | Low (standards-based) |
 
 ---
 
@@ -1735,20 +1772,7 @@ app.get('/api/profile', (req, res) => {
 
 ### 10.3 Browser Adoption Timeline
 
-**Year 1:**
-- Chrome/Edge: Experimental flag
-- Firefox: Nightly builds
-- Safari: Technology Preview
-
-**Year 2:**
-- Chrome/Edge: Stable release
-- Firefox: Stable release
-- Safari: Experimental flag
-
-**Year 3:**
-- Safari: Stable release
-- All major browsers support
-- Polyfill for older browsers
+No browser implementation exists or is planned. Any timeline is contingent on standards-body interest and on resolving the open design questions (related-origin scoping, revocation signal). If those are resolved and a vendor commits, a plausible sequence would be experimental flags first, stable releases later, with a cookie-based polyfill covering the gap — but this document makes no schedule claims.
 
 ### 10.4 Polyfill Strategy
 
@@ -1916,8 +1940,8 @@ CDN cost reduction: 20-30%
 | **CSRF protection** | Requires SameSite | SameOrigin default |
 | **XSS protection** | Requires HttpOnly | Always opaque to JS |
 | **Token strength** | Developer-dependent | 128-bit enforced |
-| **GDPR consent** | Required (usually) | Exempt (strictly necessary) |
-| **Third-party tracking** | Possible | Impossible |
+| **GDPR consent** | Exemption argued case-by-case | Exemption demonstrable by design |
+| **Cross-site tracking** | Possible | Eliminated (never sent cross-site) |
 | **Expiration** | Optional | Mandatory |
 | **Browser UI** | Settings > Cookies | Settings > Biscuits |
 
@@ -2196,7 +2220,7 @@ console.table(await navigator.biscuits.list());
 ```markdown
 ## Authentication
 
-We use Biscuits (RFC-9999) to maintain your login session.
+We use Biscuits (draft-pjmdev-biscuit-00) to maintain your login session.
 
 **What data is stored:**
 - Client-side: Opaque authentication token (16 bytes)
@@ -2204,9 +2228,9 @@ We use Biscuits (RFC-9999) to maintain your login session.
 
 **Purpose:** Keep you logged in
 **Duration:** 7 days
-**Consent required:** No (strictly necessary)
+**Consent required:** No for this token (strictly necessary); analytics/advertising consent handled separately
 **Third parties:** None
-**Tracking:** Technically impossible
+**Cross-site tracking:** Not possible (token never sent cross-site, carries no data)
 
 **Your rights:**
 - View active sessions: Settings > Security
@@ -2447,7 +2471,7 @@ function App() {
 - SameOrigin prevents leakage
 
 ✅ **Accountability (Art. 5(2))**
-- RFC-9999 specification
+- draft-pjmdev-biscuit-00 specification
 - Browser enforcement
 - Audit logging available
 
@@ -2468,11 +2492,11 @@ function App() {
 # Legal Opinion: Biscuit Standard GDPR Compliance
 
 **Date:** December 2025
-**Subject:** GDPR compliance of RFC-9999 Biscuit Standard
+**Subject:** GDPR compliance of draft-pjmdev-biscuit-00 Biscuit Standard
 
 ## Executive Summary
 
-The Biscuit Standard (RFC-9999) qualifies for the "strictly necessary" exemption under GDPR Recital 30 and ePrivacy Directive Article 5(3), thereby not requiring user consent for authentication purposes.
+The Biscuit Standard (draft-pjmdev-biscuit-00) qualifies for the "strictly necessary" exemption under GDPR Recital 30 and ePrivacy Directive Article 5(3) when used solely for authentication. The exemption is judged by purpose, not mechanism: correlating the token with analytics or profiling on the server would forfeit it. The mechanism's contribution is that the exemption is straightforward to demonstrate and audit.
 
 ## Legal Analysis
 
@@ -2487,7 +2511,7 @@ Biscuits are **strictly necessary** cookies under:
 1. Essential for service delivery (authentication)
 2. Technically impossible to provide service without it
 3. No alternative mechanism available
-4. Cannot be used for tracking (technical enforcement)
+4. Cannot carry data or be sent cross-site (technical enforcement)
 
 ### 2. Technical Safeguards
 
@@ -2498,7 +2522,7 @@ Unlike traditional cookies, Biscuits have **built-in technical safeguards**:
 - Mandatory expiration - no eternal identifiers
 - Browser-validated - cannot be misused by developers
 
-These technical controls transform a **policy requirement** (don't track users) into a **technical impossibility** (cannot track users).
+These technical controls transform a **policy requirement** (don't put data in the token, don't send it cross-site) into a **technical impossibility**. First-party correlation of the token by the server remains a matter of purpose and policy, as with any identifier.
 
 ### 3. Consent Exemption
 
@@ -2526,9 +2550,9 @@ Biscuits fall into the same category: **authentication infrastructure**.
 
 ## Conclusion
 
-**No consent banner required** when using Biscuits solely for authentication.
+**No consent mechanism required for the biscuit itself** when used solely for authentication and not correlated with other processing. Consent obligations for analytics, advertising, or any other processing activity are unaffected.
 
-**Recommendation:** Include brief disclosure in privacy policy, but no consent mechanism needed.
+**Recommendation:** Include brief disclosure in privacy policy; document the auth-only purpose in the Article 30 record.
 
 ---
 **Disclaimer:** This is a technical opinion, not legal advice. Consult qualified legal counsel for specific situations.
@@ -2538,27 +2562,17 @@ Biscuits fall into the same category: **authentication infrastructure**.
 
 ## Conclusion
 
-The Biscuit Standard represents a fundamental rethinking of web authentication: **privacy through engineering, not policy**.
+The Biscuit Standard is an attempt at web authentication with **privacy enforced through engineering, not policy**: an opaque token that cannot carry data, cannot be read by script, and is never sent cross-site.
 
-By making tracking technically impossible rather than merely prohibited, Biscuits eliminate:
+Within that scope, Biscuits eliminate cross-site tracking via the auth mechanism, remove entire classes of misconfiguration (weak tokens, missing HttpOnly/SameSite), and make the strictly-necessary consent exemption straightforward to demonstrate. They do not eliminate first-party correlation, analytics consent obligations, or the need for server-side session management — those limits are stated in Sections 1.2, 3.2, and 6.
 
-- Consent banner fatigue
-- Compliance complexity
-- Developer burden
-- User friction
-- Regulatory risk
+This document is a discussion draft, not a finished standard. The path forward:
 
-**Key Innovation:** Technical enforcement of privacy, not legal enforcement.
-
-### Call to Action:
-
-1. **Browser vendors:** Implement RFC-9999
-2. **Developers:** Adopt Biscuits for authentication
-3. **Regulators:** Recognize technical guarantees
-4. **Users:** Enjoy a cleaner web
-
-**The web works again.**
+1. **Resolve the blockers:** related-origin scoping (Section 4.5.2) and the logout revocation signal (Section 4.3)
+2. **Community review:** present to the W3C Privacy CG as a discussion document, explicitly framed as a successor to HTTP State Tokens (Section 1.4)
+3. **Rename:** resolve the collision with biscuitsec.org before any formal submission
+4. **Then, and only then:** seek implementer interest
 
 ---
 
-*End of RFC-9999 Draft Specification*
+*End of draft-pjmdev-biscuit-00*

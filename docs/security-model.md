@@ -23,6 +23,8 @@ The Biscuit Standard achieves security through **technical enforcement** rather 
 4. **Mandatory expiration** - Maximum 30 days
 5. **Constant-time comparison** - Prevents timing attacks
 
+> **Note:** Two open design questions in the spec affect this analysis. If related-origin scoping is added to support `www.` + `api.` architectures (spec §4.5.2), the CSRF guarantee relaxes from same-*origin* to same-*site* for biscuits that opt in — still stronger than cookies' default, but no longer "complete." And renaming the request header to `Sec-Biscuit` (a forbidden header name, spec §4.2.2) would additionally prevent script from fabricating the header on same-origin requests.
+
 ## Threat Model
 
 ### Threats Mitigated
@@ -45,6 +47,8 @@ The Biscuit Standard achieves security through **technical enforcement** rather 
 | **Malware** | System-level compromise | Antivirus, OS security |
 | **Social Engineering** | Human factor | Security awareness training |
 | **DDoS** | Network-level attack | Rate limiting, CDN |
+| **First-party tracking** | A stable session token is still an identifier the server can log and correlate | Purpose limitation, auditing (out of scope for any token mechanism) |
+| **Dangling server session** | `navigator.biscuits.delete()` only removes the client token | Always revoke server-side via a logout endpoint; a spec-mandated revocation signal is an open design question |
 
 ## Attack Scenarios
 
@@ -355,6 +359,8 @@ if (navigator.biscuits?.has('session')) {
 }
 
 // ✅ GOOD - Handle logout
+// Server revocation FIRST: delete() alone leaves the server
+// session valid until expiry (see Threats NOT Mitigated)
 async function logout() {
   await fetch('/auth/logout', { method: 'POST' });
   await navigator.biscuits?.delete('session');
